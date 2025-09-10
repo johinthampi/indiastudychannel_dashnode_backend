@@ -1,0 +1,48 @@
+name: Deploy File to Remote Server
+
+on:
+  push:
+    branches:
+      - main__  # Run only on pushes to main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v3
+
+      - name: Log in to Docker Hub
+        run: echo "${{ secrets.DOCKER_PASSWORD }}" | docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
+
+      - name: Build and Push Frontend Image
+        run: |
+          docker build -t akhilspiderworks/hh-frontend:latest ./frontend
+          docker push akhilspiderworks/hh-frontend:latest
+
+      - name: Build and Push Backend Image
+        run: |
+          docker build -t akhilspiderworks/hh-backend:latest ./backend
+          docker push akhilspiderworks/hh-backend:latest        
+
+      - name: Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ secrets.SSH_HOST }} >> ~/.ssh/known_hosts
+
+      - name: Copy File to Remote Server
+        run: |
+          scp -i ~/.ssh/id_rsa docker-compose-for-server.yml ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:/home/happyhomes/docker-compose.yml
+          
+
+      - name: Start Docker Compose
+        run: |
+          ssh -i ~/.ssh/id_rsa ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} << 'EOF'
+            cd /home/happyhomes
+            docker-compose down  # Stops existing containers
+            docker-compose up -d # Starts in detached mode
+          EOF
+          
